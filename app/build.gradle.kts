@@ -1,5 +1,16 @@
 ﻿import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.WriteProperties
+import java.io.File
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 plugins {
     kotlin("jvm")
@@ -8,6 +19,8 @@ plugins {
 }
 
 repositories {
+    mavenLocal()
+    maven { url = uri(rootProject.layout.projectDirectory.dir("libs/turbodl-repo")) }
     mavenCentral()
     google()
     gradlePluginPortal()
@@ -62,6 +75,9 @@ dependencies {
     implementation("io.github.oshai:kotlin-logging-jvm:5.1.4")
     implementation("ch.qos.logback:logback-classic:1.4.14")
     implementation(kotlin("stdlib"))
+    implementation("dev.turbodl:turbodl-core:0.6.0")
+    implementation("dev.turbodl:turbo-plugin-bootstrap:0.6.0")
+    implementation("dev.turbodl:turbo-plugin-hls:0.6.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("net.sf.sevenzipjbinding:sevenzipjbinding:26.06-2.3")
@@ -97,6 +113,7 @@ val portableBuild = providers.gradleProperty("portable").orNull == "true"
 val windowsInstallDir = if (portableBuild) "AniLifePortableApp" else "AniLifeApp"
 val windowsUpgradeUuid = if (portableBuild) "b2c3d4e5-f6a7-4890-8bcd-ef0123456789" else "a1b2c3d4-e5f6-4789-9abc-def012345678"
 val generatedVersionResources = layout.buildDirectory.dir("generated/versionResources")
+val stagedAppResources = layout.buildDirectory.dir("appResources")
 
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
     destinationFile.set(generatedVersionResources.get().file("version/version.properties"))
@@ -125,7 +142,7 @@ compose.desktop {
             packageName = "AniLife"
             packageVersion = numericPackageVersion
             vendor = "github.com/anilifecommunity"
-            appResourcesRootDir = file("src/main/appResources")
+            appResourcesRootDir.set(stagedAppResources)
             includeAllModules = false
             modules(
                 "java.base",
@@ -220,5 +237,73 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 
 tasks.test {
     useJUnitPlatform()
+}
+
+abstract class StageTurboDlNative : DefaultTask() {
+    @get:Input abstract val archiveUrl: Property<String>
+    @get:Input abstract val archiveSha256: Property<String>
+    @get:Input abstract val archiveEntries: ListProperty<String>
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val output = outputDirectory.get().asFile
+        output.deleteRecursively()
+        output.mkdirs()
+        val archive = File(temporaryDir, "turbo-dl.zip")
+        val digest = MessageDigest.getInstance("SHA-256")
+        val connection = URI(archiveUrl.get()).toURL().openConnection().apply {
+            connectTimeout = 20_000
+            readTimeout = 120_000
+        }
+        connection.getInputStream().use { input ->
+            archive.outputStream().use { target ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                    target.write(buffer, 0, read)
+                }
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        check(actual.equals(archiveSha256.get(), ignoreCase = true)) {
+            "TurboDL archive checksum mismatch: $actual"
+        }
+        ZipFile(archive).use { zip ->
+            archiveEntries.get().forEach { name ->
+                val entry = zip.getEntry(name) ?: error("TurboDL archive is missing $name")
+                zip.getInputStream(entry).use { input ->
+                    File(output, File(name).name).outputStream().use { input.copyTo(it) }
+                }
+            }
+        }
+        archive.delete()
+    }
+}
+
+val turboDlNativeDir = layout.buildDirectory.dir("turboDl/native")
+val stageTurboDlNative = tasks.register<StageTurboDlNative>("stageTurboDlNative") {
+    archiveUrl.set("https://github.com/jiayuxuan123/TurboDL/releases/download/v0.6.0/TurboDL-v0.6.0-polyglot-local.zip")
+    archiveSha256.set("745096988437c81ffc4a4eb77ed247762127bb645e7c657dcccb4edc4e2b419a")
+    archiveEntries.set(listOf("platforms/windows-x86_64/turbodl_engine.dll", "platforms/windows-x86_64/libcurl-x64.dll"))
+    outputDirectory.set(turboDlNativeDir)
+}
+
+val stageAppResources = tasks.register<Sync>("stageAppResources") {
+    from(layout.projectDirectory.dir("src/main/appResources")) {
+        exclude(".gitignore", ".gitkeep")
+    }
+    if (isWindows) {
+        from(stageTurboDlNative.flatMap { it.outputDirectory }) {
+            into("common")
+        }
+    }
+    into(stagedAppResources)
+}
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach {
+    dependsOn(stageAppResources)
 }
 

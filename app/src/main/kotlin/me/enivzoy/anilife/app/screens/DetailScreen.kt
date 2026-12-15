@@ -575,11 +575,13 @@ internal fun DetailScreen(
                                 requireNotNull(caveDownloads).enqueue(
                                     anime = d.toCard(), episode = episode.toDouble(), audio = config.audio.name.lowercase(),
                                     normalDownloadRoot = downloadRoot, maxHeight = target.resolution, resolve = resolve,
+                                    batchSize = selectedEpisodes.size,
                                 )
                             } else {
                                 requireNotNull(queueManager).enqueue(
                                     title = d.title, episode = episode.toDouble(), url = "", audio = config.audio.name.lowercase(),
-                                    downloadRoot = downloadRoot, anime = d.toCard(), maxHeight = target.resolution, resolve = resolve,
+                                    downloadRoot = downloadRoot, anime = d.toCard(), maxHeight = target.resolution,
+                                    batchSize = selectedEpisodes.size, resolve = resolve,
                                 )
                             }
                             queued++
@@ -654,6 +656,7 @@ private fun DetailContent(
 ) {
     var expanded by remember(detail.id) { mutableStateOf(false) }
     var notice by remember(detail.id) { mutableStateOf<Pair<String, String>?>(null) }
+    val downloadsAvailable by me.enivzoy.anilife.app.data.TurboDownloadEngine.available.collectAsState()
     val tint = remember(detail.color) { parseAnimeColor(detail.color) }
 
     val scrollState = rememberScrollState()
@@ -816,6 +819,7 @@ private fun DetailContent(
                             if (queueManager != null) {
                                 Button(
                                     onClick = { onDownloadClick() },
+                                    enabled = downloadsAvailable,
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.height(44.dp),
                                     contentPadding = PaddingValues(horizontal = 20.dp),

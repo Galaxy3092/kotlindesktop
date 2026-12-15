@@ -19,6 +19,11 @@ build-*.log
 # Keep the Gradle wrapper jar tracked (needed for CI)
 !gradle/wrapper/gradle-wrapper.jar
 
+# Vendored TurboDL 0.6.0 Maven artifacts (MIT); CI has no local publish
+!libs/turbodl-repo/**/*.jar
+!libs/turbodl-repo/**/*.module
+!libs/turbodl-repo/**/*.pom
+
 # Local reference material (mockups, screenshots, build logs)
 /design/
 

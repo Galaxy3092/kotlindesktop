@@ -107,6 +107,7 @@ import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.DownloadJob
 import me.enivzoy.anilife.app.data.DownloadQueueManager
 import me.enivzoy.anilife.app.data.DownloadStatus
+import me.enivzoy.anilife.app.data.TurboDownloadEngine
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.DownloadCoverStore
 import me.enivzoy.anilife.app.data.NoticeStoreInstance
@@ -185,6 +186,7 @@ fun DownloadsScreen(
     val candidateIndex = remember { mutableStateMapOf<String, Int>() }
     val localSeriesCovers = remember { mutableStateMapOf<Long, String>() }
     val downloadJobs by queueManager.jobs.collectAsState()
+    val downloadsEnabled by TurboDownloadEngine.available.collectAsState()
     var topTab by remember { mutableIntStateOf(0) }
     var showUpscaleDialog by remember { mutableStateOf(false) }
     val upscaleJobs by upscaleQueue.jobs.collectAsState()
@@ -280,6 +282,14 @@ fun DownloadsScreen(
             onSelect = { topTab = it },
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
         )
+        if (!downloadsEnabled) {
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(DownloadSurfaceRaised).padding(12.dp),
+            ) {
+                Text("Download engine unavailable", color = AniLifeColors.Destructive, fontSize = 12.sp)
+            }
+        }
         if (topTab == 0) {
         error?.let { problem ->
             Box(Modifier.fillMaxWidth().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
@@ -403,6 +413,7 @@ fun DownloadsScreen(
                 onUpscale = { showUpscaleDialog = true },
                 upscaleEnabled = episodes.isNotEmpty(),
                 actionsEnabled = !scanning && !importing,
+                downloadsEnabled = downloadsEnabled,
                 audioTrack = settings.audio,
                 onAudioChange = { audio -> onSettingsChange { it.copy(audio = audio) } },
                 onClearFinishedDownloads = queueManager::clearFinished,
@@ -444,6 +455,7 @@ fun DownloadsScreen(
                 onImportPortable = ::selectPortableLibrary,
                 onDirectDownload = { downloadError = null; showDownloadDialog = true },
                 actionsEnabled = !scanning && !importing,
+                downloadsEnabled = downloadsEnabled,
                 audioTrack = settings.audio,
                 onAudioChange = { audio -> onSettingsChange { it.copy(audio = audio) } },
                 downloadJobs = downloadJobs,
@@ -570,6 +582,7 @@ internal fun DownloadsHome(
     onUpscale: () -> Unit,
     upscaleEnabled: Boolean,
     actionsEnabled: Boolean,
+    downloadsEnabled: Boolean,
     audioTrack: String,
     onAudioChange: (String) -> Unit,
     onClearFinishedDownloads: () -> Unit,
@@ -650,7 +663,7 @@ internal fun DownloadsHome(
             listOf(UiText.DOWNLOAD_AUTO_DETECT to onAutoDetect, UiText.DOWNLOAD_IMPORT to onImportPortable, UiText.DOWNLOAD_DIRECT_URL to onDirectDownload).forEach { (label, action) ->
                 GlassButton(
                     onClick = action,
-                    enabled = actionsEnabled,
+                    enabled = actionsEnabled && (label != UiText.DOWNLOAD_DIRECT_URL || downloadsEnabled),
                     compact = true,
                     shape = RoundedCornerShape(50),
                 ) { Text(uiText(label), fontSize = 12.sp) }
@@ -1309,6 +1322,7 @@ private fun EpisodeList(
     onUpscale: () -> Unit,
     upscaleEnabled: Boolean,
     actionsEnabled: Boolean,
+    downloadsEnabled: Boolean,
     audioTrack: String,
     onAudioChange: (String) -> Unit,
     downloadJobs: List<DownloadJob>,
@@ -1737,7 +1751,7 @@ private fun EpisodeList(
                     DropdownMenuItem(
                         text = { Text("Download direct URL") },
                         onClick = { actionsExpanded = false; onDirectDownload() },
-                        enabled = actionsEnabled,
+                        enabled = actionsEnabled && downloadsEnabled,
                     )
                     DropdownMenuItem(
                         text = { Text("Upscale downloaded episodes") },

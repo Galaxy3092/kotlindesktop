@@ -7,21 +7,7 @@ import java.nio.file.Path
 internal class CaveDownloads(
 	scope: CoroutineScope,
 	private val store: LocalDownloadsStore = LocalDownloadsStore.cave(),
-	download: DownloadRunner = DownloadRunner { job, url, headers, onProgress ->
-		val anime = requireNotNull(job.anime) { "A Cave download must have an anime." }
-		DirectMediaDownloader.download(
-			url = url,
-			animeTitle = anime.title,
-			episode = job.episode,
-			audio = job.audio,
-			downloadRoot = requireNotNull(job.downloadRoot),
-			anime = anime,
-			episodeTitle = job.episodeTitle,
-			headers = headers,
-			maxHeight = job.maxHeight,
-			onProgress = onProgress,
-		)
-	},
+	download: DownloadRunner = TurboDownloadRunner(),
 ) {
 	val episodes = store.entries
 	val queue = DownloadQueueManager(repository = null, scope = scope, concurrency = 2, runner = DownloadRunner { job, url, headers, progress ->
@@ -44,6 +30,7 @@ internal class CaveDownloads(
 		maxHeight: Int,
 		resolve: suspend (DownloadSourceExclusions) -> AnimeVideoSource?,
 		episodeTitle: String? = null,
+		batchSize: Int = 1,
 	): String {
 		require(anime.isAdult) { "Only Cave titles can be added to the Cave download queue." }
 		require(episode > 0.0 && episode.isFinite()) { "Enter a valid episode number." }
@@ -57,6 +44,7 @@ internal class CaveDownloads(
 			anime = anime,
 			episodeTitle = episodeTitle,
 			maxHeight = maxHeight,
+			batchSize = batchSize,
 			resolve = resolve,
 		)
 	}
