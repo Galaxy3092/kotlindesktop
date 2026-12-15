@@ -7,6 +7,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -89,6 +90,7 @@ internal class MenuAmbience(
 	private var closed = false
 
 	fun update(enabled: Boolean, video: Boolean, otherAudio: Boolean) {
+		var toStart: Job? = null
 		val detached = synchronized(lock) {
 			if (closed) return@synchronized null
 			if (this.video && !video) resumeAtNanos = System.nanoTime() + resumeDelayMs * 1_000_000L
@@ -100,11 +102,14 @@ internal class MenuAmbience(
 			} else {
 				if (job == null) {
 					val waitMs = ((resumeAtNanos - System.nanoTime()).coerceAtLeast(0L) + 999_999L) / 1_000_000L
-					job = scope.launch { runSession(waitMs) }
+					val created = scope.launch(start = CoroutineStart.LAZY) { runSession(waitMs) }
+					job = created
+					toStart = created
 				}
 				null
 			}
 		}
+		toStart?.start()
 		pauseQuietly(detached)
 	}
 

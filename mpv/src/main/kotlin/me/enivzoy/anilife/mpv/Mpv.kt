@@ -114,25 +114,31 @@ class Mpv(
     private lateinit var eventThread: Thread
 
     init {
-        val version: Long = callLong(mpvClientApiVersion, arrayOfNulls<Any?>(0))
-        val major: Long = version shr 16
-        val minor: Long = version and 0xffff
-        if (major != 2L) {
-            throw MpvError(0, "libmpv client API ${major}.${minor} is not supported (need 2.x)")
+        try {
+            val version: Long = callLong(mpvClientApiVersion, arrayOfNulls<Any?>(0))
+            val major: Long = version shr 16
+            val minor: Long = version and 0xffff
+            if (major != 2L) {
+                throw MpvError(0, "libmpv client API ${major}.${minor} is not supported (need 2.x)")
+            }
+
+            for ((name, value) in initialOptions) {
+                val code: Int = callInt(mpvSetOptionString, arrayOf<Any?>(handle, cstr(name), cstr(value)))
+                if (code == MPV_ERROR_OPTION_NOT_FOUND) continue
+                if (code != MPV_ERROR_NONE) logger.error { "mpv option $name failed code=$code ${errorString(code)}" }
+                check(code == MPV_ERROR_NONE) { "mpv option ${name}=${value} failed with code $code: ${errorString(code)}" }
+            }
+
+            val code: Int = callInt(mpvInitialize, arrayOf<Any?>(handle))
+            if (code != MPV_ERROR_NONE) logger.error { "mpv_initialize failed code=$code ${errorString(code)}" }
+            check(code == MPV_ERROR_NONE) { "mpv_initialize failed with code $code: ${errorString(code)}" }
+
+            eventThread = thread(name = "mpv-events") { eventLoop() }
+        } catch (failure: Throwable) {
+            runCatching { callVoid(mpvTerminateDestroy, arrayOf<Any?>(handle)) }
+            ResourceTracker.mpvDestroyed()
+            throw failure
         }
-
-        for ((name, value) in initialOptions) {
-            val code: Int = callInt(mpvSetOptionString, arrayOf<Any?>(handle, cstr(name), cstr(value)))
-            if (code == MPV_ERROR_OPTION_NOT_FOUND) continue
-            if (code != MPV_ERROR_NONE) logger.error { "mpv option $name failed code=$code ${errorString(code)}" }
-            check(code == MPV_ERROR_NONE) { "mpv option ${name}=${value} failed with code $code: ${errorString(code)}" }
-        }
-
-        val code: Int = callInt(mpvInitialize, arrayOf<Any?>(handle))
-        if (code != MPV_ERROR_NONE) logger.error { "mpv_initialize failed code=$code ${errorString(code)}" }
-        check(code == MPV_ERROR_NONE) { "mpv_initialize failed with code $code: ${errorString(code)}" }
-
-        eventThread = thread(name = "mpv-events") { eventLoop() }
     }
 
     override fun loadfile(url: String, flags: String) {

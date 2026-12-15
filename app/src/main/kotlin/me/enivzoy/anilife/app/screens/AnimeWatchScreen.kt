@@ -139,7 +139,7 @@ fun AnimeWatchScreen(
     var dub by remember(anilistId) { mutableStateOf(initialDub) }
     val storedLocalEntries by repository.localEpisodes.collectAsState()
     val localEntries = if (caveMode) emptyList() else storedLocalEntries
-    var onlineOverride by remember(anilistId, selectedEpisode) { mutableStateOf(false) }
+    var onlineOverride by remember(anilistId, selectedEpisode, dub) { mutableStateOf(false) }
 
     LaunchedEffect(anilistId) {
         loading = true
@@ -182,7 +182,7 @@ fun AnimeWatchScreen(
     }
 
     val activeEpisode = selectedEpisode
-    val searchKey = listOf(anilistId, activeEpisode, dub, preferredLanguage, fallbackLanguage, onlineOverride, active)
+    val searchKey = listOf(anilistId, activeEpisode, dub, preferredLanguage, fallbackLanguage, onlineOverride, active, resolveAttempt)
     val scope = rememberCoroutineScope()
     var searchJob by remember(searchKey) { mutableStateOf<Job?>(null) }
     var searchGeneration by remember(searchKey) { mutableStateOf(0) }
@@ -562,6 +562,7 @@ fun AnimeWatchScreen(
                         }
                     }
                     resolving == activeEpisode && sources.isEmpty() -> LoadingState("Checking servers")
+                    visibleSources.isEmpty() && searchJob?.isActive == true -> LoadingState(searchStatus ?: "Searching for more servers...")
                     visibleSources.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyState(error ?: "No servers are available for this episode.")
                         if (caveMode) CaveSearchFallback(title)

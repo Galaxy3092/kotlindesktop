@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.screens
+package me.enivzoy.anilife.app.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -152,6 +152,8 @@ fun PlayerScreen(
     onResolutionChange: (String, Double) -> Unit = { _, _ -> },
     onSmartDownload: (Double) -> Unit = {},
     onSmartDelete: (Double) -> Unit = {},
+    onSmartVisit: ((Double, Int) -> List<Double>)? = null,
+    onSmartClear: (() -> Unit)? = null,
     onPresence: (Presence?) -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -337,7 +339,7 @@ fun PlayerScreen(
     val actualUrl = url?.takeIf(String::isNotBlank)
     val playbackUrl = if (prankActive) prankVideo?.toURI()?.toString() else actualUrl
     val hasStream = playbackUrl != null
-    val engine = remember(detail?.id, episode, settings.expMpvBuffering, hasStream, audioUrl, prankActive) {
+    val engine = remember(detail?.id, episode, settings.expMpvBuffering, settings.playbackBufferSize, hasStream, audioUrl, prankActive) {
         playbackUrl?.let { stream ->
             MpvPlaybackEngine(
                 url = stream,
@@ -618,19 +620,28 @@ fun PlayerScreen(
             }
         }
     }
+    val smartVisitor by rememberUpdatedState(onSmartVisit)
+    val smartClearer by rememberUpdatedState(onSmartClear)
     // counting visited episodes, not episode numbers, keeps the rule identical for seasonal splits.
     val smartHistory = remember(detail?.id) { mutableStateListOf<Double>() }
     LaunchedEffect(settings.expSmartDownloads, settings.expSmartDownloadsStartAfter, episode, detail?.id) {
         val current = episode ?: return@LaunchedEffect
         if (!settings.expSmartDownloads) {
             smartHistory.clear()
+            smartClearer?.invoke()
             return@LaunchedEffect
         }
-        if (smartHistory.lastOrNull() == current) return@LaunchedEffect
-        smartHistory += current
-        val dropped = droppableSmartEpisodes(smartHistory, settings.expSmartDownloadsStartAfter)
+        val visitor = smartVisitor
+        val dropped = if (visitor != null) {
+            visitor(current, settings.expSmartDownloadsStartAfter)
+        } else {
+            if (smartHistory.lastOrNull() == current) return@LaunchedEffect
+            smartHistory += current
+            val localDropped = droppableSmartEpisodes(smartHistory, settings.expSmartDownloadsStartAfter)
+            if (localDropped.isNotEmpty()) smartHistory.removeAll(localDropped)
+            localDropped
+        }
         if (dropped.isNotEmpty()) {
-            smartHistory.removeAll(dropped)
             dropped.forEach(smartDeleter)
         }
     }

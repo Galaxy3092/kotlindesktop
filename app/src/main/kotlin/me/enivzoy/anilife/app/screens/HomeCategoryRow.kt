@@ -58,12 +58,24 @@ internal fun HomeCategoryRow(
 		loading = true
 		try {
 			var requests = 0
+			var emptyGains = 0
 			while (hasMore && (nextPage == 1 || cards.size < desiredCount) && requests < 10) {
 				val result = repository.homeCategory(category, nextPage, cutoff, seedId)
-				cards = mergeHomeCards(if (nextPage == 1) emptyList() else cards, result.cards)
+				val previousSize = if (nextPage == 1) 0 else cards.size
+				val merged = mergeHomeCards(if (nextPage == 1) emptyList() else cards, result.cards)
+				cards = merged
+				if (nextPage > 1 && merged.size <= previousSize) {
+					emptyGains++
+				} else {
+					emptyGains = 0
+				}
 				nextPage++
 				hasMore = result.hasMore
 				requests++
+				if (emptyGains >= 2) {
+					hasMore = false
+					break
+				}
 			}
 			if (hasMore && cards.size < desiredCount) failure = "More results are available. Retry to continue loading."
 		} catch (cancelled: CancellationException) {

@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.player
+package me.enivzoy.anilife.app.player
 
 import me.enivzoy.anilife.app.data.SubtitleAppearance
 import me.enivzoy.anilife.mpv.Mpv
@@ -19,6 +19,18 @@ class MpvPlaybackEngineTest {
         val lightweight = bufferedPlayerOptions(experimental = false).toMap()
         assertEquals("no", lightweight["cache"])
         assertTrue(lightweight.keys.none { it in lightweightBufferKeys })
+
+        val small = bufferedPlayerOptions(experimental = true, bufferSize = "small").toMap()
+        assertEquals("45", small["cache-secs"])
+        assertEquals("50MiB", small["demuxer-max-bytes"])
+
+        val large = bufferedPlayerOptions(experimental = true, bufferSize = "large").toMap()
+        assertEquals("300", large["cache-secs"])
+        assertEquals("400MiB", large["demuxer-max-bytes"])
+
+        val lightweightLarge = bufferedPlayerOptions(experimental = false, bufferSize = "large").toMap()
+        assertEquals("no", lightweightLarge["cache"])
+        assertTrue(lightweightLarge.keys.none { it in lightweightBufferKeys })
     }
 
     @Test
