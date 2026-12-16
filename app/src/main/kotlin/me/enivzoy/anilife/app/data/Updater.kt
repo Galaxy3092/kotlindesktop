@@ -133,7 +133,10 @@ internal fun restartProcess(
     processArguments: List<String>,
 ): UpdateProcess {
     val launcher = appPath?.takeIf(String::isNotBlank)
-        ?: installDir?.takeIf(String::isNotBlank)?.let { Path.of(it).resolve("AniLife.exe").toString() }
+        ?: installDir?.takeIf(String::isNotBlank)?.let { dir ->
+            val separator = if ('\\' in dir && '/' !in dir) '\\' else File.separatorChar
+            "${dir.trimEnd('/', '\\')}$separator" + "AniLife.exe"
+        }
     if (launcher != null) return UpdateProcess(launcher, emptyList())
     return UpdateProcess(processCommand ?: throw UpdateException("could not determine the AniLife executable to restart"), processArguments)
 }

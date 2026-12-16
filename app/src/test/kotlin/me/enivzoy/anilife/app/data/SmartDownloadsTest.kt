@@ -185,4 +185,30 @@ class SmartDownloadsTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun trackerPreventsStaleFastUpscaleAfterDeletionAndPreservesKeepWindow() {
+        val tracker = SmartDownloadTracker()
+        val file = entry(2.0).also { Files.writeString(it.path, "video") }
+        val completedJob = job(file)
+        val settings = AppSettings(expSmartDownloads = true, expSmartDownloadsFast4K = true)
+
+        assertTrue(tracker.tryClaim(21L, 2.0))
+        assertFalse(tracker.tryClaim(21L, 2.0))
+        assertTrue(tracker.registerDownload(21L, 2.0, completedJob.id))
+        tracker.recordFile(completedJob.id, file)
+
+        val plan = tracker.consumeForDelete(21L, 2.0)!!
+        assertEquals(setOf(completedJob.id), plan.downloadIds)
+        assertEquals(listOf(file), plan.originalFiles)
+
+        assertFalse(tracker.registerDownload(21L, 2.0, completedJob.id))
+        assertFalse(tracker.shouldStartFastUpscale(settings, completedJob, file, listOf(file)))
+
+        assertEquals(emptyList(), tracker.recordVisit(21L, 1.0, 2))
+        assertEquals(emptyList(), tracker.recordVisit(21L, 2.0, 2))
+        assertEquals(emptyList(), tracker.recordVisit(21L, 1.0, 2))
+        assertEquals(listOf(2.0), tracker.recordVisit(21L, 3.0, 2))
+        assertEquals(listOf(1.0), tracker.recordVisit(21L, 4.0, 2))
+    }
 }

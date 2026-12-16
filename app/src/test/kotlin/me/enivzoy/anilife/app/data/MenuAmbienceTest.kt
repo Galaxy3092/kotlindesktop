@@ -223,4 +223,28 @@ class MenuAmbienceTest {
 			ambience.close()
 		}
 	}
+
+	@Test
+	fun immediateDispatcherStillTracksSessionJobAndStartsCleanly() = runBlocking {
+		val players = CopyOnWriteArrayList<FakePlayer>()
+		val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
+		val ambience = MenuAmbience(
+			listOf("a", "b"),
+			openTrack = { Files.createTempFile("ambience-test-", ".mp3") },
+			playerFactory = { FakePlayer().also { players.add(it) } },
+			resumeDelayMs = 0,
+			fadeStepMs = 1,
+			scope = scope,
+		)
+		try {
+			ambience.update(enabled = true, video = false, otherAudio = false)
+			until { players.firstOrNull()?.started == true }
+			assertEquals(1, players.size)
+			ambience.update(enabled = false, video = false, otherAudio = false)
+			assertTrue(players.first().paused)
+			until { players.first().closed }
+		} finally {
+			ambience.close()
+		}
+	}
 }

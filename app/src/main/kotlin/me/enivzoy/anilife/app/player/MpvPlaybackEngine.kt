@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.player
+package me.enivzoy.anilife.app.player
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,12 +95,30 @@ internal val lightweightBufferKeys = setOf(
     "stream-lavf-o",
 )
 
-internal fun bufferedPlayerOptions(experimental: Boolean): List<Pair<String, String>> =
-    if (experimental) {
-        defaultPlayerOptions()
-    } else {
-        defaultPlayerOptions().filterNot { (name, _) -> name in lightweightBufferKeys } + ("cache" to "no")
+internal fun bufferedPlayerOptions(experimental: Boolean, bufferSize: String = "auto"): List<Pair<String, String>> {
+    if (!experimental) {
+        return defaultPlayerOptions().filterNot { (name, _) -> name in lightweightBufferKeys } + ("cache" to "no")
     }
+    val overrides = when (bufferSize) {
+        "small" -> mapOf(
+            "cache-secs" to "45",
+            "demuxer-max-bytes" to "50MiB",
+            "demuxer-max-back-bytes" to "16MiB",
+        )
+        "medium" -> mapOf(
+            "cache-secs" to "120",
+            "demuxer-max-bytes" to "150MiB",
+            "demuxer-max-back-bytes" to "50MiB",
+        )
+        "large" -> mapOf(
+            "cache-secs" to "300",
+            "demuxer-max-bytes" to "400MiB",
+            "demuxer-max-back-bytes" to "120MiB",
+        )
+        else -> return defaultPlayerOptions()
+    }
+    return defaultPlayerOptions().map { option -> overrides[option.first]?.let { option.first to it } ?: option }
+}
 
 /**
  * Drives libmpv for the player screen.
@@ -747,6 +765,7 @@ private val playbackBufferSize: String = "auto",
         release()
     }
 
+    @Synchronized
     private fun release() {
         transition("idle")
         surface?.let { runCatching { it.close() } }
@@ -756,7 +775,7 @@ private val playbackBufferSize: String = "auto",
     }
 
     private fun playbackOptions(headers: Map<String, String>, hwdec: String): List<Pair<String, String>> {
-        val options = bufferedPlayerOptions(experimentalBuffering)
+        val options = bufferedPlayerOptions(experimentalBuffering, playbackBufferSize)
         return withHwdec(options, hwdec).toMutableList().apply {
             // Captions are drawn into the rendered frame, so they follow these options too.
             add("sub-visibility" to "yes")

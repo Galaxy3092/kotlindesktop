@@ -46,7 +46,7 @@ class UpscaleQueueManager(
 
     // ncnn-vulkan saturates the gpu even with a single job running
     private val semaphore = Semaphore(concurrency.coerceAtLeast(1))
-    private val handles = mutableMapOf<String, Job>()
+    private val handles = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val downloadOutputs = java.util.concurrent.ConcurrentHashMap<String, MutableSet<Path>>()
     private val upscaler = AnimeUpscaler()
 

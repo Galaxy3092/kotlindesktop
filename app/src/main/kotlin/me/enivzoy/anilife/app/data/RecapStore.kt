@@ -101,7 +101,7 @@ internal class RecapStore(
     }
 
     private fun load() {
-        if (Files.notExists(file.toPath())) return
+        if (!Files.isRegularFile(file.toPath())) return
         file.readLines(Charsets.UTF_8).forEach { line ->
             if (line.isNotBlank()) paths.add(Path.of(line.trim()).toAbsolutePath().normalize())
         }
