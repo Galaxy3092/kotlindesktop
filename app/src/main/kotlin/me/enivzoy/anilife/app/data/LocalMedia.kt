@@ -597,10 +597,7 @@ object DirectMediaDownloader {
                 "Only HTTP(S) video URLs can be downloaded."
             }
             require(!uri.host.isNullOrBlank()) { "The download URL must include a host name." }
-            val remoteName = Path.of(uri.path.orEmpty()).fileName?.toString().orEmpty()
-            val extension = remoteName.substringAfterLast('.', "")
-                .takeIf { remoteName.contains('.') }
-                ?.let { ".$it" }?.lowercase().orEmpty()
+            val extension = mediaExtension(trimmedUrl)
             if (extension.isNotEmpty() && extension !in videoExtensions) {
                 require(isStreamUrl(trimmedUrl)) {
                     "The URL must point to a video file (.mp4, .mkv, .webm, .ts) or an HLS/DASH playlist."
@@ -610,13 +607,9 @@ object DirectMediaDownloader {
                 return@withContext downloadStream(trimmedUrl, headers, animeTitle, episode, audio, downloadRoot, anime, episodeTitle, maxHeight, onProgress)
             }
 
-            val directory = downloadRoot.resolve(safeName(animeTitle)).toFile()
-            Files.createDirectories(directory.toPath())
-            val resourcesDir = File(directory, "Resources")
-            Files.createDirectories(resourcesDir.toPath())
-            val episodeLabel = if (episode % 1.0 == 0.0) episode.toInt().toString() else episode.toString()
-            val safeEpisodeTitle = episodeTitle?.takeIf(String::isNotBlank)?.let { " - ${safeName(it)}" }.orEmpty()
-            val destination = File(directory, "${safeName(animeTitle)} - E$episodeLabel$safeEpisodeTitle.${extension.removePrefix(".")}")
+            val destination = directDestination(trimmedUrl, animeTitle, episode, episodeTitle, downloadRoot)
+            val directory = destination.parentFile
+            Files.createDirectories(File(directory, "Resources").toPath())
             val temporary = File(directory, "${destination.name}.${java.util.UUID.randomUUID()}.part")
             var moved = false
             try {
@@ -736,6 +729,63 @@ object DirectMediaDownloader {
         add(outputPath)
     }
 
+    internal fun isDirectMediaUrl(url: String): Boolean {
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) return false
+        if (uri.host.isNullOrBlank() || isStreamUrl(url)) return false
+        return mediaExtension(url) in videoExtensions
+    }
+
+    private fun mediaExtension(url: String): String {
+        val remoteName = Path.of(runCatching { URI(url.trim()).path }.getOrNull().orEmpty()).fileName?.toString().orEmpty()
+        return remoteName.substringAfterLast('.', "")
+            .takeIf { remoteName.contains('.') }
+            ?.let { ".${it.lowercase()}" }
+            .orEmpty()
+    }
+
+    internal fun directDestination(
+        url: String,
+        animeTitle: String,
+        episode: Double,
+        episodeTitle: String?,
+        downloadRoot: Path,
+    ): File {
+        val directory = downloadRoot.resolve(safeName(animeTitle)).toFile()
+        Files.createDirectories(directory.toPath())
+        val episodeLabel = if (episode % 1.0 == 0.0) episode.toInt().toString() else episode.toString()
+        val safeEpisodeTitle = episodeTitle?.takeIf(String::isNotBlank)?.let { " - ${safeName(it)}" }.orEmpty()
+        return File(directory, "${safeName(animeTitle)} - E$episodeLabel$safeEpisodeTitle.${mediaExtension(url).removePrefix(".")}")
+    }
+
+    internal fun streamDestination(
+        animeTitle: String,
+        episode: Double,
+        episodeTitle: String?,
+        downloadRoot: Path,
+    ): File {
+        val directory = downloadRoot.resolve(safeName(animeTitle)).toFile()
+        Files.createDirectories(directory.toPath())
+        val episodeLabel = if (episode % 1.0 == 0.0) episode.toInt().toString() else episode.toString()
+        val safeEpisodeTitle = episodeTitle?.takeIf(String::isNotBlank)?.let { " - ${safeName(it)}" }.orEmpty()
+        return File(directory, "${safeName(animeTitle)} - E$episodeLabel$safeEpisodeTitle.mkv")
+    }
+
+    internal fun remuxToMatroska(input: File, output: File): Boolean {
+        val ffmpeg = findFfmpeg() ?: return false
+        val process = ProcessBuilder(
+            ffmpeg, "-nostdin", "-y", "-loglevel", "error",
+            "-i", input.absolutePath, "-c", "copy", "-f", "matroska", output.absolutePath,
+        ).redirectErrorStream(true).start()
+        val log = process.inputStream.bufferedReader().use { it.readText() }
+        val exit = process.waitFor()
+        if (exit != 0) {
+            logger.warn { "ffmpeg remux failed exit=$exit: ${log.takeLast(240)}" }
+            return false
+        }
+        return output.isFile && output.length() > 0L
+    }
+
     private suspend fun downloadStream(
         url: String,
         headers: Map<String, String>,
@@ -750,12 +800,8 @@ object DirectMediaDownloader {
     ): LocalEpisode {
         // check the source before ffmpeg touches it, so an expired token is not reported as bad media
         val validated = HlsSource.validate(url, headers, maxHeight)
-        val directory = downloadRoot.resolve(safeName(animeTitle)).toFile()
-        Files.createDirectories(directory.toPath())
-        val episodeLabel = if (episode % 1.0 == 0.0) episode.toInt().toString() else episode.toString()
-        val safeEpisodeTitle = episodeTitle?.takeIf(String::isNotBlank)?.let { " - ${safeName(it)}" }.orEmpty()
-        val destination = File(directory, "${safeName(animeTitle)} - E$episodeLabel$safeEpisodeTitle.mkv")
-        val temporary = File(directory, "${destination.name}.${java.util.UUID.randomUUID()}.part")
+        val destination = streamDestination(animeTitle, episode, episodeTitle, downloadRoot)
+        val temporary = File(destination.parentFile, "${destination.name}.${java.util.UUID.randomUUID()}.part")
 
         if (validated.kind == SourceKind.HlsMedia) {
             return downloadHls(validated, headers, temporary, destination, downloadRoot, animeTitle, episode, audio, anime, episodeTitle, onProgress)
@@ -908,12 +954,18 @@ object DirectMediaDownloader {
     internal fun isStreamUrl(url: String): Boolean =
         listOf(".m3u8", ".mpd").any { url.contains(it, ignoreCase = true) }
 
-    private fun findFfmpeg(): String? {
-        val isWindows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
-        val executable = if (isWindows) "ffmpeg.exe" else "ffmpeg"
+    private fun findFfmpeg(): String? = findTool(if (isWindows()) "ffmpeg.exe" else "ffmpeg")
+
+    private fun findFfprobe(): String? = findTool(if (isWindows()) "ffprobe.exe" else "ffprobe")
+
+    private fun isWindows(): Boolean =
+        System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+
+    private fun findTool(executable: String): String? {
+        val windows = isWindows()
         val managedDirectory = System.getProperty("AniLife.ffmpeg.dir")
             ?: dependencyDirectory().resolve("ffmpeg").toString()
-        val directories = if (isWindows) {
+        val directories = if (windows) {
             listOf(managedDirectory)
         } else {
             listOf(managedDirectory) + System.getenv("PATH")?.split(File.pathSeparator).orEmpty()
@@ -924,7 +976,20 @@ object DirectMediaDownloader {
             ?.absolutePath
     }
 
-    private fun finalizeDownload(
+    internal fun hasPlayableVideo(file: File): Boolean {
+        if (!file.isFile || file.length() <= 0L) return false
+        val ffprobe = findFfprobe() ?: return true
+        val process = ProcessBuilder(
+            ffprobe, "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=codec_type", "-of", "csv=p=0", file.absolutePath,
+        ).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val finished = process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
+        if (!finished) process.destroyForcibly()
+        return finished && process.exitValue() == 0 && output.contains("video")
+    }
+
+    internal fun finalizeDownload(
         destination: File,
         downloadRoot: Path,
         animeTitle: String,

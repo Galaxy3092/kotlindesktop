@@ -1,0 +1,110 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.turbodl",
+    "module": "turbo-plugin-runtime",
+    "version": "0.6.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.10.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "dev.turbodl",
+          "module": "turbodl-core",
+          "version": {
+            "requires": "0.6.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.9.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.0.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "turbo-plugin-runtime-0.6.0.jar",
+          "url": "turbo-plugin-runtime-0.6.0.jar",
+          "size": 108226,
+          "sha512": "ab1620329f92f67e4b950343d3fc2f80955f0d3f16363a12f90169bbd314bd540774c4566a1e222b97db30f27a5faf3ee7ccc9fac0489aae8b089b63ec7e901e",
+          "sha256": "5d3c81069aa80c516373f2f7b745b915a03e4563cb639e3eb13a22a17b3917d7",
+          "sha1": "4c11ea24feaac8cb824b6c5df7d84c47d81684c5",
+          "md5": "8ffb79dc956705ad7d257fd975ba901b"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "dev.turbodl",
+          "module": "turbodl-core",
+          "version": {
+            "requires": "0.6.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.9.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.0.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "turbo-plugin-runtime-0.6.0.jar",
+          "url": "turbo-plugin-runtime-0.6.0.jar",
+          "size": 108226,
+          "sha512": "ab1620329f92f67e4b950343d3fc2f80955f0d3f16363a12f90169bbd314bd540774c4566a1e222b97db30f27a5faf3ee7ccc9fac0489aae8b089b63ec7e901e",
+          "sha256": "5d3c81069aa80c516373f2f7b745b915a03e4563cb639e3eb13a22a17b3917d7",
+          "sha1": "4c11ea24feaac8cb824b6c5df7d84c47d81684c5",
+          "md5": "8ffb79dc956705ad7d257fd975ba901b"
+        }
+      ]
+    }
+  ]
+}

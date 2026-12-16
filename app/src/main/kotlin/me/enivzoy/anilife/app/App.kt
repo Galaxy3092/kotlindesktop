@@ -255,8 +255,12 @@ private fun AniLifeAppContent(
     val availableUpdate by updater.update.collectAsState()
     val scope = rememberCoroutineScope()
     val downloadScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+    val turboDownloads = remember { me.enivzoy.anilife.app.data.TurboDownloadRunner() }
+    LaunchedEffect(Unit) {
+        downloadScope.launch { me.enivzoy.anilife.app.data.TurboDownloadEngine.ensureInitialized() }
+    }
     val downloadQueue = remember(repository) {
-        DownloadQueueManager(repository, downloadScope, 2, onTerminalEvent = { event ->
+        DownloadQueueManager(repository, downloadScope, 2, runner = turboDownloads, onTerminalEvent = { event ->
             if (settingsStore.settings.value.downloadNotifications) {
                 NoticeStoreInstance.add(
                     kind = "download",
@@ -268,7 +272,7 @@ private fun AniLifeAppContent(
             }
         })
     }
-    val caveDownloads = remember { me.enivzoy.anilife.app.data.CaveDownloads(downloadScope) }
+    val caveDownloads = remember { me.enivzoy.anilife.app.data.CaveDownloads(downloadScope, download = turboDownloads) }
     val upscaleQueue = remember(repository) { UpscaleQueueManager(repository, scope) }
     val downloadJobs by downloadQueue.jobs.collectAsState()
     val caveDownloadJobs by caveDownloads.queue.jobs.collectAsState()

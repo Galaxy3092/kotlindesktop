@@ -12,6 +12,8 @@ plugins {
 
 dependencyResolutionManagement {
     repositories {
+        mavenLocal()
+        maven { url = uri("libs/turbodl-repo") }
         mavenCentral()
         google()
         gradlePluginPortal()

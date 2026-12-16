@@ -49,7 +49,7 @@ class DownloadsHomeLanguageTest {
 								onPlaySeries = { actions++ }, onDeleteSeries = { _, _ -> actions++ }, onSelectAnime = { actions++ },
 								onAutoDetect = { actions++ }, onBrowse = { actions++ }, browseEnabled = true,
 								onImportPortable = { actions++ }, onDirectDownload = { actions++ }, onUpscale = { actions++ },
-								upscaleEnabled = true, actionsEnabled = true, audioTrack = "sub", onAudioChange = { actions++ },
+								upscaleEnabled = true, actionsEnabled = true, downloadsEnabled = true, audioTrack = "sub", onAudioChange = { actions++ },
 								onClearFinishedDownloads = { actions++ },
 							)
 						}
@@ -89,7 +89,7 @@ class DownloadsHomeLanguageTest {
 						downloadDirectory = null, localSeriesCovers = emptyMap(), onSettingsChange = {},
 						onPlaySeries = {}, onDeleteSeries = { _, _ -> }, onSelectAnime = { opened++ }, onAutoDetect = {},
 						onBrowse = {}, browseEnabled = true, onImportPortable = {}, onDirectDownload = {},
-						onUpscale = {}, upscaleEnabled = true, actionsEnabled = true, audioTrack = "sub",
+						onUpscale = {}, upscaleEnabled = true, actionsEnabled = true, downloadsEnabled = true, audioTrack = "sub",
 						onAudioChange = {}, onClearFinishedDownloads = {},
 					)
 				}

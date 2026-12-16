@@ -59,6 +59,7 @@ data class DownloadJob(
     val headers: Map<String, String> = emptyMap(),
     val provider: String? = null,
     val maxHeight: Int = Int.MAX_VALUE,
+    val batchSize: Int = 1,
     val resolve: (suspend (exclusions: DownloadSourceExclusions) -> AnimeVideoSource?)? = null,
     val status: DownloadStatus = DownloadStatus.Queued,
     val downloaded: Long = 0L,
@@ -106,6 +107,7 @@ class DownloadQueueManager(
         headers: Map<String, String> = emptyMap(),
         provider: String? = null,
         maxHeight: Int = Int.MAX_VALUE,
+        batchSize: Int = 1,
         resolve: (suspend (exclusions: DownloadSourceExclusions) -> AnimeVideoSource?)? = null,
         onDownloaded: ((DownloadJob, LocalEpisode) -> Unit)? = null,
     ): String {
@@ -123,6 +125,7 @@ class DownloadQueueManager(
             headers = headers,
             provider = provider,
             maxHeight = maxHeight,
+            batchSize = batchSize,
             resolve = resolve,
             onDownloaded = onDownloaded,
         )
