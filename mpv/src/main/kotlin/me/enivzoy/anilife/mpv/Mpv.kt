@@ -1,9 +1,12 @@
 package me.enivzoy.anilife.mpv
 
 import com.sun.jna.Function
+import com.sun.jna.Library
 import com.sun.jna.Memory
+import com.sun.jna.Native
 import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
+import com.sun.jna.WString
 import com.sun.jna.ptr.PointerByReference
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -84,7 +87,7 @@ class Mpv(
     initialOptions: List<Pair<String, String>> = defaultPlayerOptions(),
 ) : MpvPlayer {
 
-    private val library: NativeLibrary = NativeLibrary.getInstance(libraryPath ?: defaultLibraryPath())
+    private val library: NativeLibrary = loadMpvLibrary(libraryPath)
     private val mpvCreate: Function = library.getFunction("mpv_create")
     private val mpvClientApiVersion: Function = library.getFunction("mpv_client_api_version")
     private val mpvErrorString: Function = library.getFunction("mpv_error_string")
@@ -495,24 +498,122 @@ class Mpv(
         return handle
     }
 
+    private interface Kernel32DllDirectory : Library {
+        fun SetDllDirectoryW(pathName: WString?): Boolean
+
+        companion object {
+            val INSTANCE: Kernel32DllDirectory by lazy {
+                Native.load("kernel32", Kernel32DllDirectory::class.java)
+            }
+        }
+    }
+
     companion object {
+        private val libraryLoadLock = Any()
+        @Volatile
+        private var fallbackVulkanLibrary: NativeLibrary? = null
+
+        private fun isWindows(): Boolean =
+            System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+        private fun loadMpvLibrary(libraryPath: String?): NativeLibrary {
+            val resolvedPath = libraryPath?.takeIf(String::isNotBlank)
+                ?: defaultLibraryPath()
+                ?: throw UnsatisfiedLinkError("libmpv wasn't found. Run AniLife setup or set AniLife.mpv.library.")
+            if (!isWindows()) {
+                return NativeLibrary.getInstance(resolvedPath)
+            }
+            val libraryFile = File(resolvedPath)
+            return synchronized(libraryLoadLock) {
+                ensureWindowsVulkanFallback(libraryFile.parentFile)
+                val parentDir = libraryFile.parentFile?.takeIf(File::isDirectory)
+                if (parentDir != null) {
+                    runCatching { Kernel32DllDirectory.INSTANCE.SetDllDirectoryW(WString(parentDir.absolutePath)) }
+                }
+                try {
+                    NativeLibrary.getInstance(resolvedPath)
+                } finally {
+                    if (parentDir != null) {
+                        runCatching { Kernel32DllDirectory.INSTANCE.SetDllDirectoryW(null) }
+                    }
+                }
+            }
+        }
+
+        private fun ensureWindowsVulkanFallback(libraryDir: File?) {
+            // shinchiro's libmpv-2.dll statically imports vulkan-1.dll; preload a bundled fallback
+            // only when the OS lacks a system Vulkan loader so LoadLibrary succeeds on clean Win10.
+            if (runCatching { NativeLibrary.getInstance("vulkan-1") }.isSuccess) return
+            val candidates = buildList {
+                if (libraryDir != null) add(File(libraryDir, "vulkan-1.dll"))
+                for (dir in bundledResourceDirectories()) {
+                    add(File(dir, "vulkan/vulkan-1.dll"))
+                    add(File(dir, "vulkan-1.dll"))
+                }
+                for (dir in installDirectories()) {
+                    add(File(dir, "app/resources/vulkan/vulkan-1.dll"))
+                    add(File(dir, "app/resources/vulkan-1.dll"))
+                }
+            }
+            val fallback = candidates.firstOrNull(File::isFile) ?: return
+            runCatching { fallbackVulkanLibrary = NativeLibrary.getInstance(fallback.absolutePath) }
+                .onFailure { logger.warn(it) { "Could not preload fallback vulkan-1.dll from ${fallback.absolutePath}" } }
+        }
+
+        private fun installDirectories(): List<File> = buildList {
+            System.getProperty("AniLife.install.dir")?.takeIf(String::isNotBlank)?.let { add(File(it)) }
+            System.getProperty("jpackage.app-path")?.takeIf(String::isNotBlank)?.let { appPath ->
+                File(appPath).parentFile?.let(::add)
+            }
+        }
+
+        private fun bundledResourceDirectories(): List<File> = buildList {
+            System.getProperty("compose.application.resources.dir")?.takeIf(String::isNotBlank)?.let { dir ->
+                val root = File(dir)
+                add(File(root, "mpv"))
+                add(root)
+            }
+            for (installDir in installDirectories()) {
+                add(File(installDir, "app/resources/mpv"))
+                add(File(installDir, "app/resources"))
+                add(File(installDir, "app"))
+                add(installDir)
+            }
+        }
+
+        private fun managedMpvDirectory(): File {
+            val appData = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
+            val base = if (appData != null) File(appData, "AniLife") else File(System.getProperty("user.home"), ".anilife")
+            return File(File(base, "runtime"), "mpv")
+        }
+
         fun defaultLibraryPath(): String? {
             System.getProperty("AniLife.mpv.library")?.takeIf(String::isNotBlank)?.let { return it }
             System.getenv("ANILIFE_MPV_LIBRARY")?.takeIf(String::isNotBlank)?.let { return it }
-            val candidates = mutableListOf<String>()
+            val candidates = mutableListOf<File>()
+            candidates.addAll(bundledResourceDirectories())
             val codeSource = Mpv::class.java.protectionDomain?.codeSource
-            val sourcePath = codeSource?.location?.toString()
-            if (sourcePath != null) {
-                candidates.add(sourcePath)
-                File(sourcePath).parent?.let(candidates::add)
+            val sourceFile = codeSource?.location?.let { location ->
+                runCatching { File(location.toURI()) }.getOrNull()
             }
-            candidates.add(System.getProperty("user.dir") ?: ".")
-            candidates.add(System.getProperty("user.home") ?: ".")
-            candidates.addAll(listOf("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib"))
+            if (sourceFile != null) {
+                if (sourceFile.isDirectory) candidates.add(sourceFile)
+                sourceFile.parentFile?.let { parent ->
+                    candidates.add(parent)
+                    candidates.add(File(parent, "resources/mpv"))
+                    candidates.add(File(parent, "resources"))
+                }
+            }
+            candidates.add(managedMpvDirectory())
+            candidates.add(File(System.getProperty("user.dir") ?: "."))
+            candidates.add(File(System.getProperty("user.home") ?: "."))
+            listOf("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib")
+                .mapTo(candidates, ::File)
             for (dir in candidates) {
+                if (!dir.isDirectory) continue
                 for (name in listOf("libmpv-2.dll", "libmpv.so.2", "libmpv.dylib")) {
                     val file = File(dir, name)
-                    if (file.exists()) return file.absolutePath
+                    if (file.isFile) return file.absolutePath
                 }
             }
             return null

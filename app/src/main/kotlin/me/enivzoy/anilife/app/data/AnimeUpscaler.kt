@@ -332,6 +332,7 @@ class AnimeUpscaler(private val allowHardwareEncoding: Boolean = true) {
 
     private suspend fun findUpscaler(onProgress: (Float) -> Unit, scale: Int): String {
         val configured = System.getProperty("AniLife.upscaler.dir")?.takeIf(String::isNotBlank)?.let { Path.of(it) }
+            ?: resolveBundledDirectory(Dependency.UPSCALER)
         val directory = configured ?: dependencyDirectory().resolve("upscaler").toPath()
         Files.createDirectories(directory)
         val executable = if (isWindows) "$UPSCALER.exe" else UPSCALER
@@ -436,6 +437,7 @@ class AnimeUpscaler(private val allowHardwareEncoding: Boolean = true) {
     ) {
         checkActive()
         val processBuilder = ProcessBuilder(command).redirectErrorStream(true)
+        if (isWindows) appendBundledVulkanToPath(processBuilder)
         workingDirectory?.let(processBuilder::directory)
         val process = processBuilder.start()
         val log = StringBuilder()
@@ -491,8 +493,10 @@ class AnimeUpscaler(private val allowHardwareEncoding: Boolean = true) {
 
     private fun findTool(name: String): String? {
         val executable = if (isWindows) "$name.exe" else name
+        val dependency = if (name == UPSCALER) Dependency.UPSCALER else Dependency.FFMPEG
         val property = if (name == UPSCALER) "AniLife.upscaler.dir" else "AniLife.ffmpeg.dir"
-        val managedDirectory = System.getProperty(property)
+        val managedDirectory = System.getProperty(property)?.takeIf(String::isNotBlank)
+            ?: resolveBundledDirectory(dependency)?.toString()
             ?: dependencyDirectory().resolve(if (name == UPSCALER) "upscaler" else "ffmpeg").path
         val directories = if (isWindows) {
             listOf(managedDirectory)

@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.data
+package me.enivzoy.anilife.app.data
 
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.NextAiring
@@ -963,7 +963,8 @@ object DirectMediaDownloader {
 
     private fun findTool(executable: String): String? {
         val windows = isWindows()
-        val managedDirectory = System.getProperty("AniLife.ffmpeg.dir")
+        val managedDirectory = System.getProperty("AniLife.ffmpeg.dir")?.takeIf(String::isNotBlank)
+            ?: resolveBundledDirectory(Dependency.FFMPEG)?.toString()
             ?: dependencyDirectory().resolve("ffmpeg").toString()
         val directories = if (windows) {
             listOf(managedDirectory)

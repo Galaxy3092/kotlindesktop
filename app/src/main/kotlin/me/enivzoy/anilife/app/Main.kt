@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app
+package me.enivzoy.anilife.app
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +49,7 @@ import me.enivzoy.anilife.core.util.StreakManager
 import me.enivzoy.anilife.app.data.DiagnosticLogging
 import me.enivzoy.anilife.app.data.DesktopNotifications
 import me.enivzoy.anilife.app.data.DesktopNotificationSink
+import me.enivzoy.anilife.app.data.Dependency
 import me.enivzoy.anilife.app.data.DependencyManager
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.ExtensionIndexer
@@ -57,10 +58,14 @@ import me.enivzoy.anilife.app.data.Updater
 import me.enivzoy.anilife.app.data.SavedWindow
 import me.enivzoy.anilife.app.data.SingleInstance
 import me.enivzoy.anilife.app.data.WindowStateStore
+import me.enivzoy.anilife.app.data.bundledInstallDirectory
+import me.enivzoy.anilife.app.data.bundledResourceDirectories
 import me.enivzoy.anilife.app.data.dependencyDirectory
+import me.enivzoy.anilife.app.data.findLibrary
 import me.enivzoy.anilife.app.data.legacyDependencyDirectory
 import me.enivzoy.anilife.app.data.migrateLegacyDependencyDirectory
 import me.enivzoy.anilife.app.data.migrateMachineData
+import me.enivzoy.anilife.app.data.resolveBundledDirectory
 import me.enivzoy.anilife.app.data.restoreWindowBounds
 import me.enivzoy.anilife.app.screens.SetupScreen
 import java.awt.Color
@@ -81,11 +86,25 @@ private val logger = KotlinLogging.logger {}
 internal fun forwardedJvmProperties(properties: Properties): List<String> =
     properties.stringPropertyNames()
         .filter {
-            it.startsWith("compose.") || it.startsWith("jpackage.") ||
+            it.startsWith("compose.") || it.startsWith("jpackage.") || it.startsWith("jna.") ||
                 it == "file.encoding" || it == "skiko.library.path" || it == "AniLife.mpv.library" ||
                 it == "anilife.ui.forceEnglish"
         }
         .map { "-D$it=${properties.getProperty(it)}" }
+
+internal fun configureBundledJnaBootPath() {
+    if (!System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) return
+    if (!System.getProperty("jna.boot.library.path").isNullOrBlank()) return
+    val candidates = buildList {
+        bundledInstallDirectory()?.let { add(it.resolve("app")) }
+        addAll(bundledResourceDirectories())
+    }
+    val dir = candidates.firstOrNull { java.nio.file.Files.isRegularFile(it.resolve("jnidispatch.dll")) } ?: return
+    System.setProperty("jna.boot.library.path", dir.toAbsolutePath().toString())
+    if (System.getProperty("jna.nounpack").isNullOrBlank()) {
+        System.setProperty("jna.nounpack", "true")
+    }
+}
 
 /** Temporary hook for the development glass showcase; never enabled in normal runs. */
 private fun showcaseRequested(): Boolean =
@@ -98,6 +117,7 @@ private fun skipSetup(): Boolean =
         System.getenv("ANILIFE_SKIP_SETUP") == "1"
 
 fun main() {
+    configureBundledJnaBootPath()
     val instance = if (System.getenv("ANILIFE_ALLOW_MULTIPLE") == "1") {
         null
     } else {
@@ -157,9 +177,9 @@ fun main() {
     }
     // The managed copy is only a default: an explicit -DAniLife.mpv.library always wins.
     if (System.getProperty("AniLife.mpv.library").isNullOrBlank()) {
-        File(dependencyDirectory(), "mpv/libmpv-2.dll").takeIf(File::isFile)?.let {
-            System.setProperty("AniLife.mpv.library", it.absolutePath)
-        }
+        val mpvLibrary = File(dependencyDirectory(), "mpv/libmpv-2.dll").takeIf(File::isFile)
+            ?: resolveBundledDirectory(Dependency.MPV)?.let { findLibrary(it, "libmpv-2.dll")?.toFile() }
+        mpvLibrary?.let { System.setProperty("AniLife.mpv.library", it.absolutePath) }
     }
     if (relaunchWithSetupJre { instance?.close() }) return
     instance?.let { acquired -> Runtime.getRuntime().addShutdownHook(Thread { acquired.close() }) }
@@ -456,7 +476,8 @@ private fun relaunchWithSetupJre(beforeRelaunch: () -> Unit): Boolean {
     if (System.getProperty("AniLife.usingSetupJre") == "true") return false
     val launcher = System.getProperty("jpackage.app-path") ?: return false
     val directory = dependencyDirectory()
-    val java = File(directory, "jre/bin/java.exe")
+    val java = File(directory, "jre/bin/javaw.exe").takeIf(File::isFile)
+        ?: File(directory, "jre/bin/java.exe")
     if (!File(directory, "use-jre").isFile || !java.isFile) return false
     val classpath = System.getProperty("java.class.path")?.takeIf(String::isNotBlank) ?: return false
     val appDir = File(launcher).parentFile.resolve("app")

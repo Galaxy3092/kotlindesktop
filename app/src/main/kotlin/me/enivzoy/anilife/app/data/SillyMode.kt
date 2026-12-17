@@ -154,7 +154,9 @@ object SillyMode {
         val temporary = Files.createTempDirectory(target.parentFile.toPath(), "download-").toFile()
         try {
             val file = File(temporary, target.name)
-            val directory = System.getProperty("AniLife.ffmpeg.dir")?.let(::File) ?: File(dependencyDirectory(), "ffmpeg")
+            val directory = System.getProperty("AniLife.ffmpeg.dir")?.takeIf(String::isNotBlank)?.let(::File)
+                ?: resolveBundledDirectory(Dependency.FFMPEG)?.toFile()
+                ?: File(dependencyDirectory(), "ffmpeg")
             val ffmpeg = File(directory, if (System.getProperty("os.name").startsWith("Windows", true)) "ffmpeg.exe" else "ffmpeg")
             val command = discoDownloadCommand(ytDlp, ffmpeg.takeIf(File::isFile), file, track)
             val process = ProcessBuilder(command).redirectErrorStream(true).start()

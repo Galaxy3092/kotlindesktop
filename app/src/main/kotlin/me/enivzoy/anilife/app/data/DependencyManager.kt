@@ -98,6 +98,60 @@ internal fun findLibrary(root: Path, name: String): Path? {
     return root.resolve(name).takeIf(Files::isRegularFile)
 }
 
+internal fun bundledInstallDirectory(): Path? {
+    System.getProperty("AniLife.install.dir")?.takeIf(String::isNotBlank)?.let { return Path.of(it) }
+    System.getProperty("jpackage.app-path")?.takeIf(String::isNotBlank)?.let { appPath ->
+        return Path.of(appPath).parent
+    }
+    return null
+}
+
+internal fun bundledResourceDirectories(): List<Path> = buildList {
+    System.getProperty("compose.application.resources.dir")?.takeIf(String::isNotBlank)?.let { add(Path.of(it)) }
+    bundledInstallDirectory()?.let { install ->
+        add(install.resolve("app/resources"))
+        add(install.resolve("app"))
+    }
+}
+
+internal fun bundledVulkanDirectory(): Path? =
+    bundledResourceDirectories()
+        .map { it.resolve("vulkan") }
+        .firstOrNull { Files.isRegularFile(it.resolve("vulkan-1.dll")) }
+
+internal fun appendBundledVulkanToPath(processBuilder: ProcessBuilder) {
+    val vulkanDir = bundledVulkanDirectory()?.toAbsolutePath()?.toString() ?: return
+    val env = processBuilder.environment()
+    val pathKey = env.keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"
+    val current = env[pathKey].orEmpty()
+    env[pathKey] = if (current.isBlank()) vulkanDir else "$current${File.pathSeparator}$vulkanDir"
+}
+
+internal fun resolveBundledDirectory(dependency: Dependency): Path? {
+    val candidates = when (dependency) {
+        Dependency.JRE -> listOfNotNull(bundledInstallDirectory()?.resolve("runtime"))
+        Dependency.MPV -> bundledResourceDirectories().flatMap { listOf(it.resolve("mpv"), it) }
+        Dependency.FFMPEG -> bundledResourceDirectories().map { it.resolve("ffmpeg") }
+        Dependency.UPSCALER -> bundledResourceDirectories().map { it.resolve("upscaler") }
+    }
+    return candidates.firstOrNull { hasRequiredDependencyBinaries(dependency, it) }
+}
+
+private fun hasRequiredDependencyBinaries(dependency: Dependency, directory: Path): Boolean {
+    val binaries = when (dependency) {
+        Dependency.JRE -> return Files.isRegularFile(directory.resolve("bin/java.exe")) ||
+            Files.isRegularFile(directory.resolve("bin/javaw.exe"))
+        Dependency.MPV -> listOf(directory.resolve("libmpv-2.dll"))
+        Dependency.FFMPEG -> listOf(directory.resolve("ffmpeg.exe"), directory.resolve("ffprobe.exe"))
+        Dependency.UPSCALER -> listOf(
+            directory.resolve("realesrgan-ncnn-vulkan.exe"),
+            directory.resolve("models/realesr-animevideov3-x4.param"),
+            directory.resolve("models/realesr-animevideov3-x4.bin"),
+        )
+    }
+    return binaries.all(Files::isRegularFile)
+}
+
 internal fun releaseAssetPattern(dependency: Dependency): Regex = when (dependency) {
     Dependency.MPV -> Regex("^mpv-dev-x86_64-\\d{8}-git-[0-9a-f]+\\.7z$")
     Dependency.FFMPEG -> Regex("^ffmpeg-master-latest-win64-gpl\\.zip$")
@@ -264,41 +318,56 @@ class DependencyManager(
     }
 
     fun configurePaths() {
-        System.setProperty("AniLife.jre.home", jreDir.toString())
-        System.setProperty("AniLife.jre.java", jreDir.resolve("bin/java.exe").toString())
-        System.setProperty("AniLife.ffmpeg.dir", ffmpegDir.toString())
-        System.setProperty("AniLife.upscaler.dir", upscalerDir.toString())
+        val managedJre = jreDir.takeIf { hasManagedDependency(Dependency.JRE, it) }
+        val effectiveJre = managedJre ?: resolveBundledDirectory(Dependency.JRE) ?: jreDir
+        val jreJava = listOf("bin/java.exe", "bin/javaw.exe")
+            .map(effectiveJre::resolve)
+            .firstOrNull(Files::isRegularFile)
+            ?: effectiveJre.resolve("bin/java.exe")
+        val effectiveFfmpeg = ffmpegDir.takeIf { hasManagedDependency(Dependency.FFMPEG, it) }
+            ?: resolveBundledDirectory(Dependency.FFMPEG)
+            ?: ffmpegDir
+        val effectiveUpscaler = upscalerDir.takeIf { hasManagedDependency(Dependency.UPSCALER, it) }
+            ?: resolveBundledDirectory(Dependency.UPSCALER)
+            ?: upscalerDir
+        System.setProperty("AniLife.jre.home", effectiveJre.toString())
+        System.setProperty("AniLife.jre.java", jreJava.toString())
+        System.setProperty("AniLife.ffmpeg.dir", effectiveFfmpeg.toString())
+        System.setProperty("AniLife.upscaler.dir", effectiveUpscaler.toString())
         // A user-supplied override wins over the managed copy, so it survives setup.
         val override = System.getProperty("AniLife.mpv.library")?.takeIf(String::isNotBlank)
         if (override != null && File(override).isFile) {
             System.setProperty("AniLife.mpv.library", override)
         } else {
             val mpvLibrary = findLibrary(mpvDir, "libmpv-2.dll")
+                ?: resolveBundledDirectory(Dependency.MPV)?.let { findLibrary(it, "libmpv-2.dll") }
             if (mpvLibrary != null) {
                 System.setProperty("AniLife.mpv.library", mpvLibrary.toString())
             } else {
                 System.clearProperty("AniLife.mpv.library")
             }
         }
-        if (isWindows && isInstalled(Dependency.JRE)) {
+        if (isWindows && managedJre != null) {
+            Files.createDirectories(installDir)
             installDir.resolve("use-jre").toFile().writeText("1")
         }
     }
 
-    private fun isInstalled(dependency: Dependency): Boolean {
+    private fun hasManagedDependency(dependency: Dependency, directory: Path): Boolean {
         val marker = installDir.resolve("${dependency.name.lowercase()}.installed")
-        if (!Files.isRegularFile(marker) || marker.toFile().length() == 0L) return false
-        val binaries = when (dependency) {
-            Dependency.JRE -> listOf(jreDir.resolve("bin/java.exe"))
-            Dependency.MPV -> listOf(mpvDir.resolve("libmpv-2.dll"))
-            Dependency.FFMPEG -> listOf(ffmpegDir.resolve("ffmpeg.exe"), ffmpegDir.resolve("ffprobe.exe"))
-            Dependency.UPSCALER -> listOf(
-                upscalerDir.resolve("realesrgan-ncnn-vulkan.exe"),
-                upscalerDir.resolve("models/realesr-animevideov3-x4.param"),
-                upscalerDir.resolve("models/realesr-animevideov3-x4.bin"),
-            )
+        return Files.isRegularFile(marker) &&
+            marker.toFile().length() > 0L &&
+            hasRequiredDependencyBinaries(dependency, directory)
+    }
+
+    private fun isInstalled(dependency: Dependency): Boolean {
+        val directory = when (dependency) {
+            Dependency.JRE -> jreDir
+            Dependency.MPV -> mpvDir
+            Dependency.FFMPEG -> ffmpegDir
+            Dependency.UPSCALER -> upscalerDir
         }
-        return binaries.all(Files::isRegularFile)
+        return hasManagedDependency(dependency, directory) || resolveBundledDirectory(dependency) != null
     }
 
     private suspend fun install(dependency: Dependency, onProgress: (Dependency, Float) -> Unit) = withContext(Dispatchers.IO) {

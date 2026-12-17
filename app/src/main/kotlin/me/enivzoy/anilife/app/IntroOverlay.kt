@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app
+package me.enivzoy.anilife.app
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -139,7 +139,8 @@ fun IntroOverlay(homeReady: Boolean, videoFile: File? = null, onFinished: () -> 
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
+            if (error is VirtualMachineError) throw error
             logger.error(error) { "intro playback failed" }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {

@@ -384,6 +384,59 @@ class DependencyManagerTest {
         assertEquals(UPSCALER_SHA256, source.sha256)
         assertEquals("v0.2.5.0", source.version)
     }
+
+    @Test
+    fun resolvesAndConfiguresBundledDependenciesWithoutWritingUseJre() {
+        val root = Files.createTempDirectory("anilife-bundled-runtime-")
+        val runtimeData = root.resolve("local-runtime")
+        val installDir = root.resolve("install")
+        val resourcesDir = installDir.resolve("app/resources")
+        val files = listOf(
+            installDir.resolve("runtime/bin/java.exe"),
+            resourcesDir.resolve("mpv/libmpv-2.dll"),
+            resourcesDir.resolve("ffmpeg/ffmpeg.exe"),
+            resourcesDir.resolve("ffmpeg/ffprobe.exe"),
+            resourcesDir.resolve("upscaler/realesrgan-ncnn-vulkan.exe"),
+            resourcesDir.resolve("upscaler/models/realesr-animevideov3-x4.param"),
+            resourcesDir.resolve("upscaler/models/realesr-animevideov3-x4.bin"),
+        )
+        val keys = listOf(
+            "compose.application.resources.dir",
+            "AniLife.install.dir",
+            "jpackage.app-path",
+            "AniLife.mpv.library",
+            "AniLife.ffmpeg.dir",
+            "AniLife.jre.home",
+            "AniLife.jre.java",
+            "AniLife.upscaler.dir",
+        )
+        val saved = keys.associateWith { System.getProperty(it) }
+        try {
+            files.forEach { file ->
+                Files.createDirectories(file.parent)
+                Files.writeString(file, "bundled")
+            }
+            keys.forEach { System.clearProperty(it) }
+            System.setProperty("compose.application.resources.dir", resourcesDir.toString())
+            System.setProperty("AniLife.install.dir", installDir.toString())
+
+            val manager = DependencyManager(CoroutineScope(Dispatchers.Unconfined), runtimeData.toFile())
+            assertTrue(manager.isSetupComplete())
+            manager.configurePaths()
+
+            assertEquals(installDir.resolve("runtime").toString(), System.getProperty("AniLife.jre.home"))
+            assertEquals(installDir.resolve("runtime/bin/java.exe").toString(), System.getProperty("AniLife.jre.java"))
+            assertEquals(resourcesDir.resolve("ffmpeg").toString(), System.getProperty("AniLife.ffmpeg.dir"))
+            assertEquals(resourcesDir.resolve("upscaler").toString(), System.getProperty("AniLife.upscaler.dir"))
+            assertEquals(resourcesDir.resolve("mpv/libmpv-2.dll").toString(), System.getProperty("AniLife.mpv.library"))
+            assertTrue(!Files.exists(runtimeData.resolve("use-jre")))
+        } finally {
+            saved.forEach { (key, value) ->
+                if (value == null) System.clearProperty(key) else System.setProperty(key, value)
+            }
+            root.toFile().deleteRecursively()
+        }
+    }
 }
 
 private fun respond(exchange: HttpExchange, status: Int, body: String) {

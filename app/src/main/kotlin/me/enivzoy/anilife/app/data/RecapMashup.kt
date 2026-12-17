@@ -30,6 +30,7 @@ internal object RecapMashup {
 
     private fun tools(): Pair<Path, Path> {
         val runtime = System.getProperty("AniLife.ffmpeg.dir")?.takeIf(String::isNotBlank)?.let(Path::of)
+            ?: resolveBundledDirectory(Dependency.FFMPEG)
             ?: dependencyDirectory().toPath().resolve("ffmpeg")
         val extension = if (System.getProperty("os.name").startsWith("Windows", true)) ".exe" else ""
         val ffmpeg = runtime.resolve("ffmpeg$extension")

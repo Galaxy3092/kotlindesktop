@@ -41,16 +41,28 @@ object ScreenshotSaver {
             target
         }
 
-    private fun upscalerPath(): Path? =
-        dependencyDirectory().toPath().resolve("upscaler")
-            .resolve(if (isWindows) "realesrgan-ncnn-vulkan.exe" else "realesrgan-ncnn-vulkan")
+    private fun upscalerPath(): Path? {
+        val executable = if (isWindows) "realesrgan-ncnn-vulkan.exe" else "realesrgan-ncnn-vulkan"
+        val configured = System.getProperty("AniLife.upscaler.dir")
+            ?.takeIf(String::isNotBlank)
+            ?.let { Path.of(it).resolve(executable) }
+            ?.takeIf(Files::isRegularFile)
+        if (configured != null) return configured
+        val bundled = resolveBundledDirectory(Dependency.UPSCALER)
+            ?.resolve(executable)
+            ?.takeIf(Files::isRegularFile)
+        return bundled ?: dependencyDirectory().toPath().resolve("upscaler")
+            .resolve(executable)
             .takeIf(Files::isRegularFile)
+    }
 
     private fun upscale(tool: Path, raw: Path, target: Path, scale: Int): Boolean = runCatching {
-        val process = ProcessBuilder(
+        val processBuilder = ProcessBuilder(
             tool.toString(), "-i", raw.toString(), "-o", target.toString(),
             "-n", "realesr-animevideov3", "-s", scale.toString(), "-f", "png",
-        ).directory(tool.parent.toFile()).redirectErrorStream(true).start()
+        ).directory(tool.parent.toFile()).redirectErrorStream(true)
+        if (isWindows) appendBundledVulkanToPath(processBuilder)
+        val process = processBuilder.start()
         process.inputStream.use { it.readBytes() }
         process.waitFor(15, TimeUnit.MINUTES) && process.exitValue() == 0 && Files.isRegularFile(target)
     }.getOrDefault(false)
